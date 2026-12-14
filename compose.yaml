@@ -1,0 +1,58 @@
+name: laravel-passkey
+
+services:
+  # Laravel (PHP 8.5) served by `php artisan serve`
+  app:
+    build:
+      context: ./docker/php
+      args:
+        UID: ${UID:-1000}
+        GID: ${GID:-1000}
+    image: laravel-passkey-php:dev
+    working_dir: /var/www/html
+    volumes:
+      - .:/var/www/html
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    command: ["sh", "docker/php/start.sh"]
+    init: true
+    depends_on:
+      pgsql:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Vite dev server (React + Chakra UI) with hot reload
+  vite:
+    image: node:26-slim
+    user: node
+    working_dir: /var/www/html
+    volumes:
+      - .:/var/www/html
+    ports:
+      - "${VITE_PORT:-5173}:5173"
+    command: ["sh", "-c", "npm install --no-audit --no-fund && exec node_modules/.bin/vite"]
+    init: true
+    restart: unless-stopped
+
+  # PostgreSQL 18
+  pgsql:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: ${DB_DATABASE}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    ports:
+      - "${FORWARD_DB_PORT:-5432}:5432"
+    volumes:
+      # Postgres 18 images keep data under /var/lib/postgresql/18/docker,
+      # so the volume is mounted one level up (not at .../data).
+      - pgsql-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  pgsql-data:
